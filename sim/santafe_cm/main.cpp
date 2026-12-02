@@ -129,13 +129,17 @@ void simulate(Writer& out) {
         int gear_number = 1;
         int pending = 0;
         std::int64_t finish_ms = 0;
-        for (std::int64_t now = 0; now <= 27000; now += 100) {
+        for (std::int64_t now = 0; now <= 28000; now += 100) {
             double elapsed = now / 1000.0;
             double speed = elapsed <= 15 ? std::max(0.0, elapsed - 1) * 7.5
                                          : std::clamp(105 - (elapsed - 19) * 13.125, 0.0, 105.0);
             double demand = elapsed <= 15 ? 32 : elapsed < 19 ? 20 : 0;
             if (pending && now >= finish_ms) {
                 gear_number = pending;
+                pending = 0;
+            }
+            if (elapsed >= 27 && speed == 0) {
+                gear_number = 1;
                 pending = 0;
             }
             // The speed trace is scripted. The virtual gearbox changes its ratio
