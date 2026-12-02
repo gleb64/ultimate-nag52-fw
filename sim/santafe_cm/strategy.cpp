@@ -24,6 +24,11 @@ constexpr Maps sport{
     {{{20, 29, 34, 37}, {34, 47, 57, 65}, {47, 63, 76, 88}, {64, 82, 98, 119}}},
     {{{13, 19, 25, 30}, {23, 33, 43, 52}, {34, 48, 60, 72}, {48, 64, 80, 95}}}
 };
+// Modelled wheel-force crossovers are near 37, 65 and 93 km/h. The request
+// must arrive earlier to account for confirmation and the simulated shift.
+constexpr std::array<double, 3> sport_full_load_up{33, 62, 91};
+constexpr double sport_full_load_blend_min = 80;
+constexpr double kickdown_min_pedal = 90;
 
 constexpr double min_ratio_output_rpm = 80;
 constexpr double max_ratio_error = 0.04;
@@ -32,6 +37,7 @@ constexpr double max_downshift_input_rpm = 4000;
 constexpr std::int64_t max_pedal_age_ms = 300;
 constexpr std::int64_t max_sample_gap_ms = 350;
 constexpr std::int64_t confirm_ms = 300;
+constexpr std::int64_t sport_kickdown_confirm_ms = 160;
 constexpr std::int64_t settle_ms = 500;
 constexpr std::int64_t shift_timeout_ms = 1200;
 
@@ -60,7 +66,13 @@ double shift_speed(Mode mode, bool up, int transition, double pedal) {
     if (mode == Mode::AutomaticReference) {
         return (threshold(eco_curve, pedal) + threshold(sport_curve, pedal)) / 2;
     }
-    return threshold(mode == Mode::Eco ? eco_curve : sport_curve, pedal);
+    auto speed = threshold(mode == Mode::Eco ? eco_curve : sport_curve, pedal);
+    if (mode == Mode::Sport && up && transition < static_cast<int>(sport_full_load_up.size()) &&
+        pedal > sport_full_load_blend_min) {
+        double weight = (pedal - sport_full_load_blend_min) / (100 - sport_full_load_blend_min);
+        speed += weight * (sport_full_load_up[transition] - sport_curve.back());
+    }
+    return speed;
 }
 
 Decision hold(Reason reason) {
@@ -197,7 +209,10 @@ Decision Strategy::step(Mode mode, const Sample& sample, std::optional<Pedal> pe
         candidate_target_ = preview.target;
         candidate_since_ms_ = now;
     }
-    if (now - candidate_since_ms_ < confirm_ms) return hold(Reason::Confirming);
+    const bool sport_kickdown = mode == Mode::Sport && preview.request == Request::Down &&
+                                pedal && pedal->percent >= kickdown_min_pedal;
+    const auto confirmation_ms = sport_kickdown ? sport_kickdown_confirm_ms : confirm_ms;
+    if (now - candidate_since_ms_ < confirmation_ms) return hold(Reason::Confirming);
     pending_target_ = preview.target;
     request_ms_ = now;
     candidate_target_ = 0;

@@ -128,11 +128,45 @@ void stateful_confirmation_and_timeout() {
     check(step(gap, first, 1000).reason == Reason::Settling, "Confirmation survived a telemetry gap");
 }
 
+void sport_at_full_load_accounts_for_loss_of_wheel_force() {
+    auto first = moving(1, 35);
+    auto gear = identify_gear(first);
+    check(assess(Mode::Sport, first, gear, Pedal{0, 100}).request == Request::Up,
+          "Sport waited too long in first at full load");
+    check(assess(Mode::Sport, first, gear, Pedal{0, 80}).request == Request::Hold,
+          "Full-load correction shifted the partial-pedal map");
+    check(assess(Mode::AutomaticReference, first, gear, Pedal{0, 100}).request == Request::Hold,
+          "Sport calibration modified the Normal reference");
+    auto third = moving(3, 90);
+    check(assess(Mode::Sport, third, identify_gear(third), Pedal{0, 100}).request == Request::Hold,
+          "Sport did not retain third near its full-load crossover");
+}
+
+void sport_kickdown_requires_two_samples_but_confirms_sooner() {
+    auto fourth = moving(4, 63);
+    Strategy sport;
+    Strategy reference;
+    for (std::int64_t now = 0; now <= 800; now += 160) {
+        fourth.time_ms = now;
+        auto pedal = Pedal{now, 100};
+        auto sport_result = sport.step(Mode::Sport, fourth, pedal);
+        auto normal_result = reference.step(Mode::AutomaticReference, fourth, pedal);
+        check(sport_result.request == (now == 800 ? Request::Down : Request::Hold),
+              "Sport kickdown missed the second agreeing sample or fired on the first");
+        check(normal_result.request == Request::Hold, "Sport kickdown changed Normal's confirmation");
+    }
+    fourth.time_ms = 960;
+    check(reference.step(Mode::AutomaticReference, fourth, Pedal{960, 100}).target == 3,
+          "Normal reference lost its downshift after the regular confirmation");
+}
+
 }
 
 int main() {
     decode_fields_and_check_gear_sources();
     map_and_interlock_behavior();
     stateful_confirmation_and_timeout();
+    sport_at_full_load_accounts_for_loss_of_wheel_force();
+    sport_kickdown_requires_two_samples_but_confirms_sooner();
     std::cout << "A0, gear source, strategy and confirmation checks passed\n";
 }
