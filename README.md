@@ -1,5 +1,8 @@
 # Firmware for Ultimate NAG52 722.6 TCU
 
+The `santafe-cm-simulator` branch adds a [host simulator for Hyundai Santa Fe CM](sim/santafe_cm/README.md)
+with MT02 telemetry replay and experimental Eco/Sport shift schedules.
+
 The Ultimate-NAG52 project is a full CAN supported custom TCU for the 722.6 gearbox, built around the ESP32 controller,
 supporting *most* vehicles that came with the EGS51, EGS52 or EGS53 TCUs!
 
