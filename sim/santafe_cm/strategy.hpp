@@ -11,7 +11,7 @@ constexpr std::array<double, 5> a5hf1_ratios{4.497, 2.442, 1.686, 1.233, 0.868};
 
 enum class Range { Unknown, ParkNeutral, Reverse, Drive, Sports };
 enum class GearSource { None, A0Code, ShaftRatio };
-enum class Mode { Normal, Eco, Sport };
+enum class Mode { Normal, Eco, Sport, AutomaticReference };
 enum class Request { Hold, Up, Down };
 enum class Reason {
     Normal, ManualGateOff, GearUnknown, GearConflict, BrakeUnknown, Braking,

@@ -54,6 +54,15 @@ double threshold(const Curves::value_type& curve, double pedal) {
     return curve[left] + fraction * (curve[right] - curve[left]);
 }
 
+double shift_speed(Mode mode, bool up, int transition, double pedal) {
+    const auto& eco_curve = up ? eco.up[transition] : eco.down[transition];
+    const auto& sport_curve = up ? sport.up[transition] : sport.down[transition];
+    if (mode == Mode::AutomaticReference) {
+        return (threshold(eco_curve, pedal) + threshold(sport_curve, pedal)) / 2;
+    }
+    return threshold(mode == Mode::Eco ? eco_curve : sport_curve, pedal);
+}
+
 Decision hold(Reason reason) {
     return {Request::Hold, reason};
 }
@@ -134,14 +143,13 @@ Decision assess(Mode mode, const Sample& sample, const Gear& gear, std::optional
     if (!pedal_is_fresh(sample, pedal)) return hold(Reason::PedalUnavailable);
     if (sample.speed_kmh < 6 || sample.output_rpm < min_ratio_output_rpm) return hold(Reason::LowSpeed);
 
-    const Maps& maps = mode == Mode::Eco ? eco : sport;
     if (actual < static_cast<int>(a5hf1_ratios.size()) &&
-        sample.speed_kmh > threshold(maps.up[actual - 1], pedal->percent)) {
+        sample.speed_kmh > shift_speed(mode, true, actual - 1, pedal->percent)) {
         auto target_rpm = sample.output_rpm * a5hf1_ratios[actual];
         if (target_rpm < min_upshift_input_rpm) return hold(Reason::TargetRpm);
         return {Request::Up, Reason::Map, actual + 1};
     }
-    if (actual > 1 && sample.speed_kmh < threshold(maps.down[actual - 2], pedal->percent)) {
+    if (actual > 1 && sample.speed_kmh < shift_speed(mode, false, actual - 2, pedal->percent)) {
         auto target_rpm = sample.output_rpm * a5hf1_ratios[actual - 2];
         if (target_rpm > max_downshift_input_rpm) return hold(Reason::TargetRpm);
         return {Request::Down, Reason::Map, actual - 1};

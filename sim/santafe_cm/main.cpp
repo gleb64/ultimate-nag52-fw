@@ -1,3 +1,4 @@
+#include "drive.hpp"
 #include "strategy.hpp"
 
 #include <algorithm>
@@ -5,6 +6,7 @@
 #include <cctype>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <regex>
 #include <sstream>
@@ -25,6 +27,7 @@ const char* mode_name(Mode mode) {
     case Mode::Normal: return "normal";
     case Mode::Eco: return "eco";
     case Mode::Sport: return "sport";
+    case Mode::AutomaticReference: return "automatic-reference";
     }
     return "unknown";
 }
@@ -123,49 +126,37 @@ Counts replay(Reader& input, Writer& out) {
 }
 
 void simulate(Writer& out) {
-    header(out);
-    for (auto mode : {Mode::Eco, Mode::Sport}) {
-        Strategy strategy;
-        int gear_number = 1;
-        int pending = 0;
-        std::int64_t finish_ms = 0;
-        for (std::int64_t now = 0; now <= 28000; now += 100) {
-            double elapsed = now / 1000.0;
-            double speed = elapsed <= 15 ? std::max(0.0, elapsed - 1) * 7.5
-                                         : std::clamp(105 - (elapsed - 19) * 13.125, 0.0, 105.0);
-            double demand = elapsed <= 15 ? 32 : elapsed < 19 ? 20 : 0;
-            if (pending && now >= finish_ms) {
-                gear_number = pending;
-                pending = 0;
+    out << "scenario,mode,time_ms,distance_m,elevation_m,grade_percent,speed_kmh,driver_target_kmh,"
+           "pedal_percent,brake_percent,acceleration_mps2,engine_rpm,input_rpm,output_rpm,gear,"
+           "requested_gear,shifting_to,external_request,decision_reason,converter_locked,"
+           "wheel_force_n,grade_force_n,rolling_force_n,air_force_n,brake_force_n,traction_energy_kwh\n";
+    for (auto scenario : scenarios) {
+        for (auto mode : modes) {
+            auto result = simulate_drive(scenario, mode, [&out, scenario, mode](const DrivePoint& point) {
+                const auto& car = point.vehicle;
+                out << name(scenario) << ',' << mode_name(mode) << ',' << point.time_ms << ','
+                    << car.distance_m << ',' << point.elevation_m << ',' << point.grade_percent << ','
+                    << car.speed_mps * 3.6 << ',';
+                optional_column(out, point.driver_target_kmh);
+                out << point.driver.accelerator * 100 << ',' << point.driver.brake * 100 << ','
+                    << car.acceleration_mps2 << ',' << car.engine_rpm << ',' << car.input_rpm << ','
+                    << car.output_rpm << ',' << car.gear << ',' << point.requested_gear << ','
+                    << car.target << ',' << name(point.decision.request) << ',' << name(point.decision.reason)
+                    << ',' << car.converter_locked << ',' << car.wheel_force_n << ',' << car.road.grade_n
+                    << ',' << car.road.rolling_n << ',' << car.road.air_n << ',' << car.brake_force_n << ','
+                    << car.traction_energy_kwh << '\n';
+            });
+            std::cerr << name(scenario) << ' ' << mode_name(mode) << std::fixed << std::setprecision(2);
+            if (scenario != Scenario::Mountain) {
+                std::cerr << ": time to 100 ";
+                if (result.time_to_100_s) std::cerr << *result.time_to_100_s << " s";
+                else std::cerr << "not reached";
             }
-            if (elapsed >= 27 && speed == 0) {
-                gear_number = 1;
-                pending = 0;
-            }
-            // The speed trace is scripted. The virtual gearbox changes its ratio
-            // after a fixed delay, so the state machine sees an observed gear later.
-            Sample sample;
-            sample.time_ms = now;
-            sample.speed_kmh = speed;
-            sample.output_rpm = speed * 26;
-            sample.input_rpm = sample.output_rpm * a5hf1_ratios[gear_number - 1];
-            sample.engine_rpm = std::max(850.0, sample.input_rpm + 80);
-            sample.atf_c = 70;
-            sample.tcm_throttle_percent = demand;
-            sample.raw_gear = static_cast<std::uint8_t>(gear_number + 1);
-            sample.raw_selector = 0x80;
-            sample.sport_switch = true;
-            sample.brake = elapsed >= 26;
-            sample.paddle_up = false;
-            sample.paddle_down = false;
-            auto pedal = Pedal{now, demand};
-            auto decision = strategy.step(mode, sample, pedal);
-            row(out, sample, identify_gear(sample), mode, pedal, decision);
-            if (decision.request == Request::Hold) continue;
-            pending = decision.target;
-            finish_ms = now + 400;
-            std::cerr << mode_name(mode) << ' ' << now << " ms: " << gear_number << " -> " << pending
-                      << " at " << speed << " km/h\n";
+            std::cerr << " | " << result.distance_m << " m in " << result.duration_s << " s"
+                      << " | peak " << result.peak_speed_kmh << " km/h"
+                      << " | end " << result.end_speed_kmh << " km/h"
+                      << " | " << result.shifts_completed << " shifts"
+                      << " | " << result.traction_energy_kwh << " kWh at wheels\n";
         }
     }
 }
